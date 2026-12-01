@@ -313,6 +313,8 @@ static void clear_joysticks(void)
  */
 static int raw_num_axes(SDL_Joystick *sdl)
 {
+   if (!sdl)
+      return 0;
    int an = SDL_JoystickNumAxes(sdl);
    if (an < 0)
       return 0;
@@ -321,6 +323,8 @@ static int raw_num_axes(SDL_Joystick *sdl)
 
 static int raw_num_buttons(SDL_Joystick *sdl)
 {
+   if (!sdl)
+      return 0;
    int bn = SDL_JoystickNumButtons(sdl);
    if (bn < 0)
       return 0;
