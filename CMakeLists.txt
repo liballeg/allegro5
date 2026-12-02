@@ -1045,10 +1045,6 @@ if(SUPPORT_WAYLAND)
 
     _wayland_generate_protocol(cursor-shape
         ${WAYLAND_PROTOCOL_DIR}/staging/cursor-shape/cursor-shape-v1.xml)
-    _wayland_generate_protocol(xdg-shell
-        ${WAYLAND_PROTOCOL_DIR}/stable/xdg-shell/xdg-shell.xml)
-    _wayland_generate_protocol(xdg-decoration
-        ${WAYLAND_PROTOCOL_DIR}/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml)
     _wayland_generate_protocol(pointer-constraints
         ${WAYLAND_PROTOCOL_DIR}/unstable/pointer-constraints/pointer-constraints-unstable-v1.xml)
 

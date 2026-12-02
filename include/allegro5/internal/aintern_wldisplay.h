@@ -23,25 +23,15 @@ struct ALLEGRO_DISPLAY_WAYLAND {
 
     /* driver specifics */
     struct wl_surface *surface;
-    struct xdg_surface *xdg_surface;
-    struct xdg_toplevel *xdg_toplevel;
     int adapter;
-    uint32_t configure_serial;
-
     bool configured;
 
-    /* size the compositor most recently requested via xdg_toplevel
-     * configure, not yet applied by al_acknowledge_resize */
+    /* size the compositor most recently requested via libdecor configure,
+     * not yet applied by al_acknowledge_resize */
     int pending_w, pending_h;
 
-    /* libdecor frame wrapping this display's surface when windows are
-     * decorated; NULL when falling back to a bare xdg-toplevel */
+    /* libdecor frame wrapping this display's surface */
     struct libdecor_frame *frame;
-
-    /* server-side decoration object, if the compositor supports it
-     * (only used when libdecor is not active) */
-    struct zxdg_toplevel_decoration_v1 *toplevel_decoration;
-    bool server_side_decorated;
 
     /* True while a configure event may be pending that was generated
      * before the app called al_resize_display(); pre_resize_w/h is the

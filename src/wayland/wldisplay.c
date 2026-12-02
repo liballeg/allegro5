@@ -12,7 +12,6 @@
 #include "allegro5/internal/aintern_wlclipboard.h"
 #include "allegro5/internal/aintern_display.h"
 #include "allegro5/platform/aintwl.h"
-#include "allegro5/platform/xdg-decoration-client-protocol.h"
 
 #include <libdecor-0/libdecor.h>
 
@@ -235,26 +234,6 @@ float _al_wl_get_drawable_scale(ALLEGRO_DISPLAY *display)
     return scale_120 > 0 ? scale_120 / 120.0f : 1.0f;
 }
 
-static void xdg_surface_configure(void *data, struct xdg_surface *xdg_surface, uint32_t serial) 
-{ 
-    ALLEGRO_DISPLAY_WAYLAND *d = (ALLEGRO_DISPLAY_WAYLAND *)data;
-    ALLEGRO_SYSTEM_WAYLAND *system = (ALLEGRO_SYSTEM_WAYLAND *)al_get_system_driver();
-
-    xdg_surface_ack_configure(xdg_surface, serial);
-    wl_surface_commit(d->surface);
-
-    /* This is dispatched while the event thread holds the system lock,
-     * so it is safe to wake the thread blocked in
-     * wldpy_create_display_locked(). */
-    d->configured = true;
-    _al_cond_broadcast(&system->configured_cond);
-}
-
-static const struct xdg_surface_listener xdg_surface_listener = { 
-    .configure = xdg_surface_configure, 
-};
-
-
 /* Emit a display event from the Wayland event thread into the display's
  * event source.  Nothing is emitted when there are no listeners, which
  * conveniently suppresses the initial configure during al_create_display. */
@@ -277,8 +256,7 @@ static void wldpy_emit_display_event(ALLEGRO_DISPLAY *display, int type)
 }
 
 
-/* Shared size-change handling for xdg_toplevel configure and libdecor
- * configure callbacks: record the compositor's requested size and emit an
+/* Record the compositor's requested size and emit an
  * ALLEGRO_EVENT_DISPLAY_RESIZE, which the app acknowledges. */
 static void wldpy_handle_configure_size(ALLEGRO_DISPLAY_WAYLAND *d,
     int width, int height)
@@ -320,43 +298,6 @@ static void wldpy_handle_configure_size(ALLEGRO_DISPLAY_WAYLAND *d,
         _al_event_source_unlock(es);
     }
 }
-
-
-static void xdg_toplevel_configure(void *data, struct xdg_toplevel *xdg_toplevel,
-    int32_t width, int32_t height, struct wl_array *states)
-{
-    ALLEGRO_DISPLAY_WAYLAND *d = (ALLEGRO_DISPLAY_WAYLAND *)data;
-    uint32_t *state;
-    bool maximized = false;
-    (void)xdg_toplevel;
-
-    wl_array_for_each(state, states) {
-        if (*state == XDG_TOPLEVEL_STATE_MAXIMIZED)
-            maximized = true;
-    }
-
-    if (maximized)
-        d->display.flags |= ALLEGRO_MAXIMIZED;
-    else
-        d->display.flags &= ~ALLEGRO_MAXIMIZED;
-
-    wldpy_handle_configure_size(d, width, height);
-}
-
-
-static void xdg_toplevel_close(void *data, struct xdg_toplevel *xdg_toplevel)
-{
-    ALLEGRO_DISPLAY_WAYLAND *d = (ALLEGRO_DISPLAY_WAYLAND *)data;
-    (void)xdg_toplevel;
-
-    wldpy_emit_display_event(&d->display, ALLEGRO_EVENT_DISPLAY_CLOSE);
-}
-
-
-static const struct xdg_toplevel_listener xdg_toplevel_listener = {
-    .configure = xdg_toplevel_configure,
-    .close = xdg_toplevel_close,
-};
 
 
 /* libdecor frame callbacks.  libdecor dispatches its xdg events through the
@@ -424,32 +365,6 @@ static void wldpy_frame_commit(struct libdecor_frame *frame, void *data)
 }
 
 
-/* Informational: reports what decoration mode the compositor settled on. */
-static void xdg_toplevel_decoration_configure(void *data,
-    struct zxdg_toplevel_decoration_v1 *decoration, uint32_t mode)
-{
-    ALLEGRO_DISPLAY_WAYLAND *d = (ALLEGRO_DISPLAY_WAYLAND *)data;
-    (void)decoration;
-
-    switch (mode) {
-    case ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE:
-        ALLEGRO_DEBUG("wldpy: using server-side decorations\n");
-        d->server_side_decorated = true;
-        break;
-    case ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE:
-    default:
-        ALLEGRO_DEBUG("wldpy: no server-side decorations\n");
-        d->server_side_decorated = false;
-        break;
-    }
-}
-
-
-static const struct zxdg_toplevel_decoration_v1_listener
-    xdg_toplevel_decoration_listener = {
-    .configure = xdg_toplevel_decoration_configure,
-};
-
 static struct libdecor_frame_interface wldpy_frame_interface = {
     .configure = wldpy_frame_configure,
     .close = wldpy_frame_close,
@@ -498,65 +413,30 @@ static bool wldpy_create_display_window(ALLEGRO_SYSTEM_WAYLAND *system,
     }
 #endif
 
-    if (system->decor) {
-        /* Decorate the content surface with libdecor, which creates and
-         * manages the xdg_surface/xdg_toplevel itself. */
-        d->frame = libdecor_decorate(system->decor, d->surface,
-            &wldpy_frame_interface, d);
-        if (!d->frame) {
-            ALLEGRO_ERROR("libdecor_decorate failed\n");
-            return false;
-        }
-
-        const char *title = al_get_new_window_title();
-        if (title)
-            libdecor_frame_set_title(d->frame, title);
-        libdecor_frame_set_app_id(d->frame, al_get_app_name());
-        libdecor_frame_set_min_content_size(d->frame, 1, 1);
-        libdecor_frame_set_visibility(d->frame,
-            !(d->display.flags & ALLEGRO_FRAMELESS));
-        if (d->display.flags & ALLEGRO_MAXIMIZED)
-            libdecor_frame_set_maximized(d->frame);
-
-        /* Present the requested content size and map the window. */
-        struct libdecor_state *state = libdecor_state_new(w, h);
-        libdecor_frame_commit(d->frame, state, NULL);
-        libdecor_state_free(state);
-        libdecor_frame_map(d->frame);
-        wl_surface_commit(d->surface);
+    /* libdecor owns xdg-shell management and provides the configured window
+     * frame; no direct xdg-shell fallback is supported. */
+    d->frame = libdecor_decorate(system->decor, d->surface,
+        &wldpy_frame_interface, d);
+    if (!d->frame) {
+        ALLEGRO_ERROR("libdecor_decorate failed\n");
+        return false;
     }
-    else {
-        /* Fallback: bare xdg-toplevel without decorations. */
-        d->xdg_surface = xdg_wm_base_get_xdg_surface(system->wm_base, d->surface);
 
-        xdg_surface_add_listener(d->xdg_surface, &xdg_surface_listener, d);
+    const char *title = al_get_new_window_title();
+    if (title)
+        libdecor_frame_set_title(d->frame, title);
+    libdecor_frame_set_app_id(d->frame, al_get_app_name());
+    libdecor_frame_set_min_content_size(d->frame, 1, 1);
+    libdecor_frame_set_visibility(d->frame,
+        !(d->display.flags & ALLEGRO_FRAMELESS));
+    if (d->display.flags & ALLEGRO_MAXIMIZED)
+        libdecor_frame_set_maximized(d->frame);
 
-        d->xdg_toplevel = xdg_surface_get_toplevel(d->xdg_surface);
-        xdg_toplevel_add_listener(d->xdg_toplevel, &xdg_toplevel_listener, d);
-
-        /* Request server-side decorations if the compositor offers them. */
-        if (system->decoration_manager) {
-            d->toplevel_decoration =
-                zxdg_decoration_manager_v1_get_toplevel_decoration(
-                    system->decoration_manager, d->xdg_toplevel);
-            zxdg_toplevel_decoration_v1_add_listener(d->toplevel_decoration,
-                &xdg_toplevel_decoration_listener, d);
-            zxdg_toplevel_decoration_v1_set_mode(d->toplevel_decoration,
-                ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
-        }
-
-        if (d->display.flags & ALLEGRO_MAXIMIZED)
-            xdg_toplevel_set_maximized(d->xdg_toplevel);
-
-        /* new window position */
-
-        /* todo: where to place window title? */
-        const char *new_title = al_get_new_window_title();
-        if (new_title)
-            xdg_toplevel_set_title(d->xdg_toplevel, new_title);
-
-        wl_surface_commit(d->surface);
-    }
+    struct libdecor_state *state = libdecor_state_new(w, h);
+    libdecor_frame_commit(d->frame, state, NULL);
+    libdecor_state_free(state);
+    libdecor_frame_map(d->frame);
+    wl_surface_commit(d->surface);
 
     return true;
 }
@@ -728,12 +608,6 @@ static void wldpy_free_display(ALLEGRO_DISPLAY *display)
     /* Tear down the Wayland shell objects. */
     if (d->frame)
         libdecor_frame_unref(d->frame);
-    if (d->toplevel_decoration)
-        zxdg_toplevel_decoration_v1_destroy(d->toplevel_decoration);
-    if (d->xdg_toplevel)
-        xdg_toplevel_destroy(d->xdg_toplevel);
-    if (d->xdg_surface)
-        xdg_surface_destroy(d->xdg_surface);
 #ifdef ALLEGRO_WAYLAND_FRACTIONAL_SCALE
     if (d->fractional_scale)
         wp_fractional_scale_v1_destroy(d->fractional_scale);
@@ -946,8 +820,6 @@ static void wldpy_apply_size(ALLEGRO_DISPLAY *display, int w, int h)
         wl_egl_window_resize(d->egl_window,
             wldpy_scaled_dimension(w, d->scale_120),
             wldpy_scaled_dimension(h, d->scale_120), 0, 0);
-    if (d->xdg_surface)
-        xdg_surface_set_window_geometry(d->xdg_surface, 0, 0, w, h);
 #ifdef ALLEGRO_WAYLAND_FRACTIONAL_SCALE
     if (d->viewport)
         wp_viewport_set_destination(d->viewport, w, h);
@@ -996,7 +868,7 @@ static bool wldpy_acknowledge_resize(ALLEGRO_DISPLAY *display)
 {
     ALLEGRO_DISPLAY_WAYLAND *d = (ALLEGRO_DISPLAY_WAYLAND *)display;
 
-    /* Apply the size the compositor requested via xdg_toplevel configure. */
+    /* Apply the size the compositor requested via libdecor configure. */
     if (d->pending_w != 0 && d->pending_h != 0
         && (d->pending_w != display->w || d->pending_h != display->h)) {
         int w = d->pending_w;
@@ -1047,15 +919,9 @@ static void wldpy_set_window_title(ALLEGRO_DISPLAY *display, const char *title)
     ALLEGRO_SYSTEM_WAYLAND *system = (ALLEGRO_SYSTEM_WAYLAND *)al_get_system_driver();
     ALLEGRO_DISPLAY_WAYLAND *d = (ALLEGRO_DISPLAY_WAYLAND *)display;
 
-    /* libdecor owns the toplevel when active; otherwise we manage a bare
-     * xdg-toplevel ourselves.  libdecor/GTK is not thread-safe, so these
-     * calls must be serialized with the configure callback, which runs on
-     * the event thread under system->lock. */
+    /* libdecor/GTK is not thread-safe; serialize with configure callbacks. */
     _al_mutex_lock(&system->lock);
-    if (d->frame)
-        libdecor_frame_set_title(d->frame, title);
-    else if (d->xdg_toplevel)
-        xdg_toplevel_set_title(d->xdg_toplevel, title);
+    libdecor_frame_set_title(d->frame, title);
     _al_mutex_unlock(&system->lock);
 }
 
@@ -1066,9 +932,6 @@ static bool wldpy_set_display_flag_locked(ALLEGRO_DISPLAY *display,
 
     switch (flag) {
         case ALLEGRO_FRAMELESS:
-            /* A bare xdg-toplevel has no client-side frame to hide. */
-            if (!d->frame)
-                return false;
             libdecor_frame_set_visibility(d->frame, !onoff);
             if (onoff)
                 display->flags |= ALLEGRO_FRAMELESS;
@@ -1077,41 +940,21 @@ static bool wldpy_set_display_flag_locked(ALLEGRO_DISPLAY *display,
             return true;
 
         case ALLEGRO_MAXIMIZED:
-            if (d->frame) {
-                if (onoff)
-                    libdecor_frame_set_maximized(d->frame);
-                else
-                    libdecor_frame_unset_maximized(d->frame);
-                return true;
-            }
-            if (d->xdg_toplevel) {
-                if (onoff)
-                    xdg_toplevel_set_maximized(d->xdg_toplevel);
-                else
-                    xdg_toplevel_unset_maximized(d->xdg_toplevel);
-                return true;
-            }
-            return false;
+            if (onoff)
+                libdecor_frame_set_maximized(d->frame);
+            else
+                libdecor_frame_unset_maximized(d->frame);
+            return true;
 
         /* On Wayland there is no mode-switching, so ALLEGRO_FULLSCREEN and
          * ALLEGRO_FULLSCREEN_WINDOW both just request fullscreen. */
         case ALLEGRO_FULLSCREEN:
         case ALLEGRO_FULLSCREEN_WINDOW:
-            if (d->frame) {
-                if (onoff)
-                    libdecor_frame_set_fullscreen(d->frame, NULL);
-                else
-                    libdecor_frame_unset_fullscreen(d->frame);
-                return true;
-            }
-            if (d->xdg_toplevel) {
-                if (onoff)
-                    xdg_toplevel_set_fullscreen(d->xdg_toplevel, NULL);
-                else
-                    xdg_toplevel_unset_fullscreen(d->xdg_toplevel);
-                return true;
-            }
-            return false;
+            if (onoff)
+                libdecor_frame_set_fullscreen(d->frame, NULL);
+            else
+                libdecor_frame_unset_fullscreen(d->frame);
+            return true;
 
         /* ALLEGRO_MINIMIZED is a read-only state flag. */
         case ALLEGRO_MINIMIZED:
@@ -1162,13 +1005,10 @@ static void wldpy_apply_window_constraints(ALLEGRO_DISPLAY *display, bool onoff)
     _al_mutex_lock(&system->lock);
 
     /* Branchless... */
-    if (d->frame) {
-        libdecor_frame_set_min_content_size(d->frame, display->min_w * onoff, display->min_h * onoff);
-        libdecor_frame_set_max_content_size(d->frame, display->max_w * onoff, display->max_h * onoff);
-    } else if (d->xdg_toplevel) {
-        xdg_toplevel_set_min_size(d->xdg_toplevel, display->min_w * onoff, display->min_h * onoff);
-        xdg_toplevel_set_max_size(d->xdg_toplevel, display->max_w * onoff, display->max_h * onoff);
-    }
+    libdecor_frame_set_min_content_size(d->frame,
+        display->min_w * onoff, display->min_h * onoff);
+    libdecor_frame_set_max_content_size(d->frame,
+        display->max_w * onoff, display->max_h * onoff);
 
     _al_mutex_unlock(&system->lock);
 

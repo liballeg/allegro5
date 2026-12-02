@@ -8,7 +8,6 @@
 #include "allegro5/platform/aintunix.h"
 #include "allegro5/platform/aintwl.h"
 #include "allegro5/platform/cursor-shape-client-protocol.h"
-#include "allegro5/platform/xdg-decoration-client-protocol.h"
 #include "allegro5/platform/pointer-constraints-client-protocol.h"
 
 #include <libdecor.h>
@@ -20,16 +19,6 @@
 ALLEGRO_DEBUG_CHANNEL("system")
 
 static ALLEGRO_SYSTEM_INTERFACE *wl_vt;
-
-static void xdg_wm_base_ping(void *data, struct xdg_wm_base *xdg_wm_base, uint32_t serial)
-{
-    (void)data;
-    xdg_wm_base_pong(xdg_wm_base, serial);
-}
-
-static const struct xdg_wm_base_listener xdg_wm_base_listener = {
-    .ping = xdg_wm_base_ping,
-};
 
 /* wl_registry_bind must never request a version newer than the one the
  * compositor advertised for this global. */
@@ -136,32 +125,6 @@ static void registry_handle_global(void *data,
         }
     }
 
-    if (strcmp(interface, xdg_wm_base_interface.name) == 0) {
-        s->wm_base = wl_registry_bind(
-            registry,
-            name,
-            &xdg_wm_base_interface,
-            wl_clamp_version(version, 1));
-
-        xdg_wm_base_add_listener(
-            s->wm_base,
-            &xdg_wm_base_listener,
-            NULL);
-    }
-
-    if (strcmp(interface, zxdg_decoration_manager_v1_interface.name) == 0) {
-        /* Server-side window decorations.  This is optional: compositors
-         * that don't offer it leave us with client-side decorations, which
-         * for now means none at all. */
-        s->decoration_manager = wl_registry_bind(
-            registry,
-            name,
-            &zxdg_decoration_manager_v1_interface,
-            wl_clamp_version(version, 1));
-        if (s->decoration_manager) {
-            ALLEGRO_INFO("Wayland decoration manager created\n");
-        }
-    }
 }
 
 static void registry_handle_global_remove(void *data, struct wl_registry *registry,
@@ -217,10 +180,6 @@ static void wl_cleanup_initialization(ALLEGRO_SYSTEM_WAYLAND *s,
         wl_shm_destroy(s->shm);
     if (s->compositor)
         wl_compositor_destroy(s->compositor);
-    if (s->wm_base)
-        xdg_wm_base_destroy(s->wm_base);
-    if (s->decoration_manager)
-        zxdg_decoration_manager_v1_destroy(s->decoration_manager);
     if (s->cursor_shape_manager)
         wp_cursor_shape_manager_v1_destroy(s->cursor_shape_manager);
 #ifdef ALLEGRO_WAYLAND_IDLE_INHIBIT
@@ -281,10 +240,8 @@ static ALLEGRO_SYSTEM *wl_initialize(int flags) {
         wl_cleanup_initialization(s, display, registry);
         return NULL;
     }
-    /* The roundtrip implicitly creates the compositor, the
-     * shared memory (used for software rendering), and the
-     * XDG window management base.
-     */
+    /* The roundtrip discovers the compositor and shared memory (used for
+     * software rendering). libdecor independently manages xdg-shell. */
 
     /* A second roundtrip delivers the async events that arrive after
      * binding: wl_output geometry/mode, and the wl_seat capabilities
@@ -296,9 +253,8 @@ static ALLEGRO_SYSTEM *wl_initialize(int flags) {
     }
 
     /* Crash here because stuff is broken. */
-    if (!s->compositor || !s->wm_base) {
-        ALLEGRO_ERROR("Wayland compositor is missing wl_compositor or "
-            "xdg_wm_base.\n");
+    if (!s->compositor) {
+        ALLEGRO_ERROR("Wayland compositor is missing wl_compositor.\n");
         wl_cleanup_initialization(s, display, registry);
         return NULL;
     }
@@ -321,10 +277,8 @@ static ALLEGRO_SYSTEM *wl_initialize(int flags) {
     s->egl_initialized = true;
     ALLEGRO_INFO("Initialized EGL %d.%d on Wayland\n", major, minor);
 
-    /* libdecor provides window decorations and manages the xdg-shell
-     * surfaces.  It is a hard build dependency, but may still fail to
-     * initialise at runtime (eg. no decoration plugin installed), in
-     * which case we fall back to undecorated windows. */
+    /* libdecor provides window decorations and manages xdg-shell surfaces.
+     * It is required at both build time and runtime for the Wayland backend. */
     s->decor = libdecor_new(display, NULL);
     if (s->decor) {
         ALLEGRO_INFO("libdecor initialised\n");
@@ -338,8 +292,9 @@ static ALLEGRO_SYSTEM *wl_initialize(int flags) {
         }
     }
     else {
-        ALLEGRO_WARN("libdecor failed to initialise; "
-            "windows will be undecorated\n");
+        ALLEGRO_ERROR("libdecor failed to initialise.\n");
+        wl_cleanup_initialization(s, display, registry);
+        return NULL;
     }
 
     _al_vector_init(&s->system.displays, sizeof (ALLEGRO_DISPLAY_WAYLAND *));
@@ -398,21 +353,13 @@ static void wl_shutdown_system(void)
         swl->xkb_context = NULL;
     }
 
-    /* shm, compositor, wm_base were implicitly created */
+    /* shm and compositor were implicitly created */
     if (swl->shm) {
         wl_shm_destroy(swl->shm);
     }
 
     if (swl->compositor) {
         wl_compositor_destroy(swl->compositor);
-    }
-
-    if (swl->wm_base) {
-        xdg_wm_base_destroy(swl->wm_base);
-    }
-
-    if (swl->decoration_manager) {
-        zxdg_decoration_manager_v1_destroy(swl->decoration_manager);
     }
 
     if (swl->cursor_shape_manager) {

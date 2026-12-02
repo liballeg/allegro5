@@ -4,7 +4,6 @@
 #include "allegro5/internal/aintern_wl.h"
 #include "allegro5/internal/aintern_system.h"
 #include "allegro5/platform/cursor-shape-client-protocol.h"
-#include "allegro5/platform/xdg-shell-client-protocol.h"
 #include "allegro5/platform/pointer-constraints-client-protocol.h"
 #ifdef ALLEGRO_WAYLAND_FRACTIONAL_SCALE
 #include "allegro5/platform/fractional-scale-client-protocol.h"
@@ -28,7 +27,6 @@ struct ALLEGRO_SYSTEM_WAYLAND
     struct wl_registry *registry;
 
     struct wl_compositor *compositor;
-    struct xdg_wm_base *wm_base;
     struct wl_shm *shm;
 
     /* OpenGL stuff */
@@ -42,13 +40,8 @@ struct ALLEGRO_SYSTEM_WAYLAND
     /* to access anything Wayland */
     _AL_MUTEX lock;
 
-    /* libdecor context for window decorations; NULL if it failed to
-     * initialise, which leaves windows undecorated */
+    /* Required libdecor context for window decorations and xdg-shell. */
     struct libdecor *decor;
-
-    /* server-side window decorations, if the compositor offers them
-     * (only used when libdecor is not active) */
-    struct zxdg_decoration_manager_v1 *decoration_manager;
 
     /* signalled (while holding the lock) whenever a surface gets
      * configured by the compositor, so display creation can block
