@@ -88,6 +88,11 @@ ALLEGRO_BITMAP *_al_load_pcx_f(ALLEGRO_FILE *f, int flags)
       /* We can read one line at a time. */
       buf = (unsigned char *)al_malloc(bytes_per_line * 3);
    }
+   if (!buf) {
+      ALLEGRO_ERROR("Failed to allocate enough memory.\n");
+      al_destroy_bitmap(b);
+      return NULL;
+   }
 
    if (bpp == 8 && keep_index) {
       lr = al_lock_bitmap(b, ALLEGRO_PIXEL_FORMAT_SINGLE_CHANNEL_8, ALLEGRO_LOCK_WRITEONLY);
@@ -235,6 +240,10 @@ bool _al_save_pcx_f(ALLEGRO_FILE *f, ALLEGRO_BITMAP *bmp)
       al_fputc(f, 0);
 
    buf = al_malloc(w * 3);
+   if (!buf) {
+      ALLEGRO_ERROR("Failed to allocate enough memory.\n");
+      return false;
+   }
 
    al_lock_bitmap(bmp, ALLEGRO_PIXEL_FORMAT_ANY, ALLEGRO_LOCK_READONLY);
 

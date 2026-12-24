@@ -836,7 +836,9 @@ static bool read_bitfields_image(ALLEGRO_FILE *f, int flags,
                // Skip generating tables for tiny images
                if (width * height > entries * 2) {
                   tempconvert[i] = al_malloc(sizeof(int) * entries);
-                  generate_scale_table(tempconvert[i], entries);
+                  // Without a table the values are scaled per pixel below
+                  if (tempconvert[i])
+                     generate_scale_table(tempconvert[i], entries);
                }
                else {
                   tempconvert[i] = NULL;

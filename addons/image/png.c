@@ -213,6 +213,11 @@ static ALLEGRO_BITMAP *really_load_png(png_structp png_ptr, png_infop info_ptr,
       buf = al_malloc(real_rowbytes * height);
    else
       buf = al_malloc(real_rowbytes);
+   if (!buf) {
+      ALLEGRO_ERROR("Failed to allocate enough memory.\n");
+      al_destroy_bitmap(bmp);
+      return NULL;
+   }
 
    if (bpp == 8 && (color_type & PNG_COLOR_MASK_PALETTE) &&
       (flags & ALLEGRO_KEEP_INDEX))
@@ -225,6 +230,12 @@ static ALLEGRO_BITMAP *really_load_png(png_structp png_ptr, png_infop info_ptr,
       lock = al_lock_bitmap(bmp, ALLEGRO_PIXEL_FORMAT_ABGR_8888_LE,
          ALLEGRO_LOCK_WRITEONLY);
       index_only = false;
+   }
+   if (!lock) {
+      ALLEGRO_ERROR("Failed to lock bitmap.\n");
+      al_free(buf);
+      al_destroy_bitmap(bmp);
+      return NULL;
    }
 
    /* Read the image, one line at a time (easier to debug!) */
