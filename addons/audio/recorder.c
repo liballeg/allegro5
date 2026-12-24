@@ -59,6 +59,7 @@ ALLEGRO_AUDIO_RECORDER *al_create_audio_recorder(size_t fragment_count,
             al_free(r->fragments[j]);
          }
          al_free(r->fragments);
+         al_free(r);
 
          ALLEGRO_ERROR("Unable to allocate memory for ALLEGRO_AUDIO_RECORDER fragments\n");
          return false;
@@ -67,6 +68,11 @@ ALLEGRO_AUDIO_RECORDER *al_create_audio_recorder(size_t fragment_count,
 
    if (_al_kcm_driver->allocate_recorder(r)) {
       ALLEGRO_ERROR("Failed to allocate recorder from driver\n");
+      for (i = 0; i < fragment_count; ++i) {
+         al_free(r->fragments[i]);
+      }
+      al_free(r->fragments);
+      al_free(r);
       return false;
    }
 
