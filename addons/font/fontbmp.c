@@ -224,6 +224,10 @@ ALLEGRO_FONT *al_grab_font_from_bitmap(ALLEGRO_BITMAP *bmp,
    h = al_get_bitmap_height(bmp);
 
    f = al_calloc(1, sizeof *f);
+   if (!f) {
+      ALLEGRO_ERROR("Unable to allocate font.\n");
+      return NULL;
+   }
    f->vtable = &_al_font_vtable_color;
 
    al_store_state(&backup, ALLEGRO_STATE_NEW_BITMAP_PARAMETERS);
@@ -248,6 +252,10 @@ ALLEGRO_FONT *al_grab_font_from_bitmap(ALLEGRO_BITMAP *bmp,
       int last = ranges[i * 2 + 1];
       int n = 1 + last - first;
       cf = al_calloc(1, sizeof(ALLEGRO_FONT_COLOR_DATA));
+      if (!cf) {
+         ALLEGRO_ERROR("Unable to allocate font data.\n");
+         goto cleanup_and_fail_on_error;
+      }
 
       if (prev)
          prev->next = cf;
@@ -255,6 +263,11 @@ ALLEGRO_FONT *al_grab_font_from_bitmap(ALLEGRO_BITMAP *bmp,
          f->data = cf;
 
       cf->bitmaps = al_malloc(sizeof(ALLEGRO_BITMAP*) * n);
+      if (!cf->bitmaps) {
+         ALLEGRO_ERROR("Unable to allocate glyph bitmaps.\n");
+         cf->glyphs = glyphs;
+         goto cleanup_and_fail_on_error;
+      }
       cf->bitmaps[0] = NULL;
 
       if (!glyphs) {
