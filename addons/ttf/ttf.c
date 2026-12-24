@@ -920,6 +920,11 @@ ALLEGRO_FONT *al_load_ttf_font_stretch_f(ALLEGRO_FILE *file,
     }
 
     data = al_calloc(1, sizeof *data);
+    if (!data) {
+        ALLEGRO_ERROR("Out of memory loading %s.\n", filename);
+        al_fclose(file);
+        return NULL;
+    }
     data->stream.read = ftread;
     data->stream.close = ftclose;
     data->stream.pathname.pointer = data;
@@ -957,6 +962,14 @@ ALLEGRO_FONT *al_load_ttf_font_stretch_f(ALLEGRO_FILE *file,
         ALLEGRO_ERROR("Reading %s failed. Freetype error code %d\n", filename,
           result);
         // Note: Freetype already closed the file for us.
+        al_free(data);
+        return NULL;
+    }
+
+    f = al_calloc(1, sizeof *f);
+    if (!f) {
+        ALLEGRO_ERROR("Out of memory loading %s.\n", filename);
+        FT_Done_Face(face);
         al_free(data);
         return NULL;
     }
@@ -1025,7 +1038,6 @@ ALLEGRO_FONT *al_load_ttf_font_stretch_f(ALLEGRO_FILE *file,
     }
     unlock_current_page(data);
 
-    f = al_calloc(sizeof *f, 1);
     f->height = face->size->metrics.height >> 6;
     f->vtable = &vt;
     f->data = data;
