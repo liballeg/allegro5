@@ -16,6 +16,10 @@ jobs:
               with:
                 path: ${{ env.VCPKG_ROOT }}/installed
                 key: ${{ runner.os }}-vcpkg
+            - name: 📌 Pin vcpkg baseline
+              run: |
+                  git -C $env:VCPKG_ROOT fetch --depth=1 origin a9a732e16ad7382fa61e6feab7b63b12c4ede430
+                  git -C $env:VCPKG_ROOT checkout FETCH_HEAD
             - name: 🌳 Install dependencies
               run: >-
                   vcpkg install
@@ -86,6 +90,7 @@ jobs:
                       mingw-w64-ucrt-x86_64-enet
                       mingw-w64-ucrt-x86_64-libwebp
                       mingw-w64-ucrt-x86_64-libopenmpt
+                      mingw-w64-ucrt-x86_64-python
             - name: ⚙️ Configure
               shell: msys2 {0}
               run: cmake -B build -S . -G Ninja -DWANT_PYTHON_WRAPPER=on
@@ -121,7 +126,6 @@ jobs:
                   freetype
                   flac
                   physfs
-                  dumb
                   theora
                   enet
                   libopenmpt
@@ -165,6 +169,7 @@ jobs:
                   libgl1-mesa-dev
                   libglu-dev
                   libopenmpt-dev
+                  libjpeg9-dev
             - name: ⚙️ Configure
               run: >-
                   cmake -B build -S .
