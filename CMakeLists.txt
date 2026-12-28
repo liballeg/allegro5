@@ -1212,7 +1212,11 @@ set(INCLUDE_PREFIX "\${prefix}")
 # XXX these should be configurable separately
 set(bindir "\${exec_prefix}/bin")
 set(includedir "\${prefix}/include")
-set(libdir "\${exec_prefix}/lib${LIB_SUFFIX}")
+if(IS_ABSOLUTE "${CMAKE_INSTALL_LIBDIR}")
+    set(libdir "${CMAKE_INSTALL_LIBDIR}")
+else()
+    set(libdir "\${exec_prefix}/${CMAKE_INSTALL_LIBDIR}")
+endif()
 
 if(WANT_MONOLITH)
     set(PKG_CONFIG_FILES allegro_monolith)
