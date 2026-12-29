@@ -394,7 +394,7 @@ void _al_close_native_text_log(ALLEGRO_NATIVE_DIALOG *textlog)
 void _al_append_native_text_log(ALLEGRO_NATIVE_DIALOG *textlog)
 {
     if (textlog->is_active) {
-        ALLEGScrollView *scrollView = (NSScrollView *)textlog->tl_textview;
+        ALLEGScrollView *scrollView = (ALLEGScrollView *)textlog->tl_textview;
         NSString *text = [NSString stringWithUTF8String: al_cstr(textlog->tl_pending_text)];
         [scrollView performSelectorOnMainThread:@selector(appendText:)
                                withObject:text
