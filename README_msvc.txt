@@ -12,8 +12,10 @@ in the path*.  This is a known problem.
 deps directory and place the headers and libraries of third party dependencies
 in there.  See README_cmake.txt about this.
 
-3. Start the Microsoft Visual Studio IDE, then bring up a command prompt by
-clicking "Tools > Visual Studio 20xx Command Prompt".
+3. Open the Developer Command Prompt for your installed version of Visual
+Studio from the Windows Start menu. In recent versions of the IDE, you can
+also open it using "Tools > Command Line > Developer Command Prompt". Make
+sure the Desktop development with C++ workload is installed.
 
 4. Make sure cmake is in your PATH.  Typing "cmake" should display the help
 message.  If it doesn't, you can set the PATH manually by typing
