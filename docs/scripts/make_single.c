@@ -38,16 +38,23 @@ void make_single_doc(int argc, char *argv[])
 static void preprocess(void)
 {
    dstr line;
+   /* Are we within a fenced code block? */
+   bool fenced = false;
 
    while (d_getline(line)) {
+      /* If a fence is found, toggle the flag */
+      if (strncmp(line, "~~~~", 4) == 0) {
+         fenced = !fenced;
+      }
+
       /* If this is a heading, a new section is about to start.
          Insert the pending code examples (if any) beforehand. */
-      if (line[0] == '#') {
+      if (!fenced && line[0] == '#') {
          insert_examples();
       }
 
       /* Raise sections by one level. Top-most becomes the document title. */
-      if (line[0] == '#' && raise_sections) {
+      if (!fenced && line[0] == '#' && raise_sections) {
          if (line[1] == ' ') {
             line[0] = '%';
          }
