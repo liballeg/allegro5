@@ -31,8 +31,8 @@ declarations belong to the global section. Sections do not nest.
 
 Here is an example configuration file:
 
-~~~ini
-## Monster description
+~~~~ini
+# Monster description
 monster name = Allegro Developer
 
 [weapon 0]
