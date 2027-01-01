@@ -407,6 +407,7 @@ void al_set_target_bitmap(ALLEGRO_BITMAP *bitmap)
    int bitmap_flags = bitmap ? al_get_bitmap_flags(bitmap) : 0;
 
    ASSERT(!al_is_bitmap_drawing_held());
+   ASSERT(!al_is_drawing_held());
 
    if (bitmap) {
       if (bitmap->parent) {

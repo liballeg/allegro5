@@ -1,6 +1,9 @@
 #ifndef __al_included_allegro5_aintern_system_h
 #define __al_included_allegro5_aintern_system_h
 
+/* For debugging. */
+#include <stdio.h>
+
 #include "allegro5/system.h"
 #include "allegro5/internal/aintern_display.h"
 #include "allegro5/internal/aintern_dtor.h"
@@ -61,6 +64,7 @@ struct ALLEGRO_SYSTEM
    ALLEGRO_PATH *user_exe_path;
    int mouse_wheel_precision;
    int min_bitmap_size;
+   bool prim_clear_texture_unit_0;
    bool installed;
 };
 

@@ -20,6 +20,8 @@
 #include "allegro5/internal/aintern_opengl.h"
 #include "allegro5/internal/aintern_primitives.h"
 #include "allegro5/internal/aintern_prim_soft.h"
+#include "allegro5/internal/aintern_system.h"
+#include "allegro5/opengl/gl_ext.h"
 
 #ifdef ALLEGRO_ANDROID
 #include "allegro5/internal/aintern_android.h"
@@ -118,11 +120,30 @@ break;
    }
 }
 
-static void setup_state(ALLEGRO_DISPLAY *display, const char* vtxs, const ALLEGRO_VERTEX_DECL* decl, ALLEGRO_BITMAP* texture)
+static void disable_texture(ALLEGRO_DISPLAY *display) {
+   float identity[16] = {
+      1, 0, 0, 0,
+      0, 1, 0, 0,
+      0, 0, 1, 0,
+      0, 0, 0, 1
+   };
+   GLint handle;
+   handle = display->ogl_extras->varlocs.tex_matrix_loc;
+   if (handle >= 0)
+      glUniformMatrix4fv(handle, 1, false, identity);
+   handle = display->ogl_extras->varlocs.use_tex_matrix_loc;
+   if (handle >= 0)
+      glUniform1i(handle, 0);
+   if (display->ogl_extras->varlocs.use_tex_loc >= 0)
+      glUniform1i(display->ogl_extras->varlocs.use_tex_loc, 0);
+}
+
+static void setup_state(ALLEGRO_DISPLAY *display, const char* vtxs, const ALLEGRO_VERTEX_DECL* decl, ALLEGRO_BITMAP* texture, bool prim_addon)
 {
    GLenum type;
    int ncoord;
    bool normalized;
+   ALLEGRO_OGL_EXTRAS *o = display->ogl_extras;
 
    if (display->flags & ALLEGRO_PROGRAMMABLE_PIPELINE) {
 #ifdef ALLEGRO_CFG_OPENGL_PROGRAMMABLE_PIPELINE
@@ -147,6 +168,8 @@ static void setup_state(ALLEGRO_DISPLAY *display, const char* vtxs, const ALLEGR
          e = &decl->elements[ALLEGRO_PRIM_TEX_COORD];
          if(!e->attribute)
             e = &decl->elements[ALLEGRO_PRIM_TEX_COORD_PIXEL];
+         if(!e->attribute)
+            e = &decl->elements[_ALLEGRO_PRIM_TEX_COORD_INTERNAL];
          if(e->attribute) {
             convert_storage(e->storage, &type, &ncoord, &normalized);
 
@@ -223,6 +246,8 @@ static void setup_state(ALLEGRO_DISPLAY *display, const char* vtxs, const ALLEGR
          e = &decl->elements[ALLEGRO_PRIM_TEX_COORD];
          if(!e->attribute)
             e = &decl->elements[ALLEGRO_PRIM_TEX_COORD_PIXEL];
+         if(!e->attribute)
+            e = &decl->elements[_ALLEGRO_PRIM_TEX_COORD_INTERNAL];
          if(texture && e->attribute) {
             glEnableClientState(GL_TEXTURE_COORD_ARRAY);
 
@@ -256,120 +281,121 @@ static void setup_state(ALLEGRO_DISPLAY *display, const char* vtxs, const ALLEGR
 #endif
    }
 
-   if (texture) {
-      GLuint gl_texture = al_get_opengl_texture(texture);
-      int true_w, true_h;
-      int tex_x, tex_y;
-      float mat[4][4] = {
-         {1,  0,  0, 0},
-         {0, -1,  0, 0},
-         {0,  0,  1, 0},
-         {0,  0,  0, 1}
-      };
-      int height;
+   if (texture != o->opengl_source || decl != o->opengl_decl || display->use_legacy_drawing_api || o->force_prim_setup) {
+      o->force_prim_setup = false;
+      o->opengl_source = texture;
+      o->opengl_decl = decl;
+      if (texture) {
+         GLuint gl_texture = al_get_opengl_texture(texture);
+         int true_w, true_h;
+         int tex_x, tex_y;
+         float mat[4][4] = {
+            {1, 0, 0, 0},
+            {0, 1, 0, 0},
+            {0, 0, 1, 0},
+            {0, 0, 0, 1}
+         };
+         int height;
 
-      if (texture->parent)
-         height = texture->parent->h;
-      else
-         height = texture->h;
+         if (texture->parent)
+            height = texture->parent->h;
+         else
+            height = texture->h;
 
-      al_get_opengl_texture_size(texture, &true_w, &true_h);
-      al_get_opengl_texture_position(texture, &tex_x, &tex_y);
+         al_get_opengl_texture_size(texture, &true_w, &true_h);
+         al_get_opengl_texture_position(texture, &tex_x, &tex_y);
 
-      mat[3][0] = (float)tex_x / true_w;
-      mat[3][1] = (float)(height - tex_y) / true_h;
+         mat[3][0] = (float)tex_x / true_w;
+         mat[3][1] = (float)(height - tex_y) / true_h;
 
-      if(decl) {
-         if(decl->elements[ALLEGRO_PRIM_TEX_COORD_PIXEL].attribute) {
+         if (decl) {
+            if (decl->elements[ALLEGRO_PRIM_TEX_COORD_PIXEL].attribute) {
+               mat[0][0] = 1.0f / true_w;
+               mat[1][1] = -1.0f / true_h;
+            }
+            else if (decl->elements[_ALLEGRO_PRIM_TEX_COORD_INTERNAL].attribute) {
+               mat[3][0] = 0.;
+               mat[3][1] = 0.;
+            }
+            else {
+               mat[0][0] = (float)al_get_bitmap_width(texture) / true_w;
+               mat[1][1] = -(float)al_get_bitmap_height(texture) / true_h;
+            }
+         } else {
             mat[0][0] = 1.0f / true_w;
             mat[1][1] = -1.0f / true_h;
-         } else {
-            mat[0][0] = (float)al_get_bitmap_width(texture) / true_w;
-            mat[1][1] = -(float)al_get_bitmap_height(texture) / true_h;
+         }
+
+         if (!(display->flags & ALLEGRO_PROGRAMMABLE_PIPELINE)) {
+            glBindTexture(GL_TEXTURE_2D, gl_texture);
+         }
+
+         ALLEGRO_BITMAP_WRAP wrap_u, wrap_v;
+         _al_get_bitmap_wrap(texture, &wrap_u, &wrap_v);
+
+         if (display->flags & ALLEGRO_PROGRAMMABLE_PIPELINE) {
+#ifdef ALLEGRO_CFG_OPENGL_PROGRAMMABLE_PIPELINE
+            GLint handle;
+
+            handle = display->ogl_extras->varlocs.tex_matrix_loc;
+            if (handle >= 0)
+               glUniformMatrix4fv(handle, 1, false, (float *)mat);
+
+            handle = display->ogl_extras->varlocs.use_tex_matrix_loc;
+            if (handle >= 0)
+               glUniform1i(handle, 1);
+
+            if (display->ogl_extras->varlocs.use_tex_loc >= 0) {
+               glUniform1i(display->ogl_extras->varlocs.use_tex_loc, 1);
+            }
+            if (display->ogl_extras->varlocs.tex_loc >= 0) {
+               glActiveTexture(GL_TEXTURE0);
+               glBindTexture(GL_TEXTURE_2D, al_get_opengl_texture(texture));
+               glUniform1i(display->ogl_extras->varlocs.tex_loc, 0); // 0th sampler
+
+               if (wrap_u == ALLEGRO_BITMAP_WRAP_DEFAULT)
+                  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, prim_addon ? GL_REPEAT : GL_CLAMP);
+               if (wrap_v == ALLEGRO_BITMAP_WRAP_DEFAULT)
+                  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, prim_addon ? GL_REPEAT : GL_CLAMP);
+            }
+#endif
+         }
+         else {
+#ifdef ALLEGRO_CFG_OPENGL_FIXED_FUNCTION
+            glMatrixMode(GL_TEXTURE);
+            glLoadMatrixf(mat[0]);
+            glMatrixMode(GL_MODELVIEW);
+            glEnable(GL_TEXTURE_2D);
+            if (wrap_u == ALLEGRO_BITMAP_WRAP_DEFAULT)
+               glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, prim_addon ? GL_REPEAT : GL_CLAMP);
+            if (wrap_v == ALLEGRO_BITMAP_WRAP_DEFAULT)
+               glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, prim_addon ? GL_REPEAT : GL_CLAMP);
+#endif
          }
       } else {
-         mat[0][0] = 1.0f / true_w;
-         mat[1][1] = -1.0f / true_h;
-      }
-
-      if (!(display->flags & ALLEGRO_PROGRAMMABLE_PIPELINE)) {
-         glBindTexture(GL_TEXTURE_2D, gl_texture);
-      }
-
-      ALLEGRO_BITMAP_WRAP wrap_u, wrap_v;
-      _al_get_bitmap_wrap(texture, &wrap_u, &wrap_v);
-
-      if (display->flags & ALLEGRO_PROGRAMMABLE_PIPELINE) {
+         ALLEGRO_SYSTEM *system = al_get_system_driver();
+         if (!(display->flags & ALLEGRO_PROGRAMMABLE_PIPELINE) || system->prim_clear_texture_unit_0) {
+            glBindTexture(GL_TEXTURE_2D, 0);
+         }
+         // Legacy path does this in revert_state.
+         if (display->flags & ALLEGRO_PROGRAMMABLE_PIPELINE && !display->use_legacy_drawing_api) {
 #ifdef ALLEGRO_CFG_OPENGL_PROGRAMMABLE_PIPELINE
-         GLint handle;
-
-         handle = display->ogl_extras->varlocs.tex_matrix_loc;
-         if (handle >= 0)
-            glUniformMatrix4fv(handle, 1, false, (float *)mat);
-
-         handle = display->ogl_extras->varlocs.use_tex_matrix_loc;
-         if (handle >= 0)
-            glUniform1i(handle, 1);
-
-         if (display->ogl_extras->varlocs.use_tex_loc >= 0) {
-            glUniform1i(display->ogl_extras->varlocs.use_tex_loc, 1);
-         }
-         if (display->ogl_extras->varlocs.tex_loc >= 0) {
-            glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, al_get_opengl_texture(texture));
-            glUniform1i(display->ogl_extras->varlocs.tex_loc, 0); // 0th sampler
-
-            if (wrap_u == ALLEGRO_BITMAP_WRAP_DEFAULT)
-               glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-            if (wrap_v == ALLEGRO_BITMAP_WRAP_DEFAULT)
-               glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-         }
+            disable_texture(display);
 #endif
-      }
-      else {
-#ifdef ALLEGRO_CFG_OPENGL_FIXED_FUNCTION
-         glMatrixMode(GL_TEXTURE);
-         glLoadMatrixf(mat[0]);
-         glMatrixMode(GL_MODELVIEW);
-         glEnable(GL_TEXTURE_2D);
-         if (wrap_u == ALLEGRO_BITMAP_WRAP_DEFAULT)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-         if (wrap_v == ALLEGRO_BITMAP_WRAP_DEFAULT)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-#endif
-      }
-   } else {
-      /* Don't unbind the texture here if shaders are used, since the user may
-       * have set the 0'th texture unit manually via the shader API. */
-      if (!(display->flags & ALLEGRO_PROGRAMMABLE_PIPELINE)) {
-         glBindTexture(GL_TEXTURE_2D, 0);
+         }
       }
    }
 }
 
 static void revert_state(ALLEGRO_DISPLAY *display, ALLEGRO_BITMAP* texture)
 {
-   if(texture) {
+   if(texture && display->use_legacy_drawing_api) {
       ALLEGRO_BITMAP_WRAP wrap_u, wrap_v;
       _al_get_bitmap_wrap(texture, &wrap_u, &wrap_v);
 
       if (display->flags & ALLEGRO_PROGRAMMABLE_PIPELINE) {
 #ifdef ALLEGRO_CFG_OPENGL_PROGRAMMABLE_PIPELINE
-         float identity[16] = {
-            1, 0, 0, 0,
-            0, 1, 0, 0,
-            0, 0, 1, 0,
-            0, 0, 0, 1
-         };
-         GLint handle;
-         handle = display->ogl_extras->varlocs.tex_matrix_loc;
-         if (handle >= 0)
-            glUniformMatrix4fv(handle, 1, false, identity);
-         handle = display->ogl_extras->varlocs.use_tex_matrix_loc;
-         if (handle >= 0)
-            glUniform1i(handle, 0);
-         if (display->ogl_extras->varlocs.use_tex_loc >= 0)
-            glUniform1i(display->ogl_extras->varlocs.use_tex_loc, 0);
+         disable_texture(display);
 
          if (display->ogl_extras->varlocs.tex_loc >= 0) {
             if (wrap_u == ALLEGRO_BITMAP_WRAP_DEFAULT)
@@ -422,7 +448,7 @@ static void revert_state(ALLEGRO_DISPLAY *display, ALLEGRO_BITMAP* texture)
 static int draw_prim_common(ALLEGRO_BITMAP* target, ALLEGRO_BITMAP* texture,
    ALLEGRO_VERTEX_BUFFER* vertex_buffer,
    const void* vtx, const ALLEGRO_VERTEX_DECL* decl,
-   int start, int end, int type)
+   int start, int end, int type, bool prim_addon)
 {
    int num_primitives = 0;
    ALLEGRO_DISPLAY *disp = _al_get_bitmap_display(target);
@@ -450,7 +476,7 @@ static int draw_prim_common(ALLEGRO_BITMAP* target, ALLEGRO_BITMAP* texture,
    }
 
    _al_opengl_set_blender(disp);
-   setup_state(disp, vtx, decl, texture);
+   setup_state(disp, vtx, decl, texture, prim_addon);
 
    switch (type) {
       case ALLEGRO_PRIM_LINE_LIST: {
@@ -504,7 +530,7 @@ static int draw_prim_indexed_common(ALLEGRO_BITMAP* target, ALLEGRO_BITMAP* text
    const void* vtx, const ALLEGRO_VERTEX_DECL* decl,
    ALLEGRO_INDEX_BUFFER* index_buffer,
    const int* indices,
-   int start, int end, int type)
+   int start, int end, int type, bool prim_addon)
 {
    int num_primitives = 0;
    ALLEGRO_DISPLAY *disp = _al_get_bitmap_display(target);
@@ -559,7 +585,7 @@ static int draw_prim_indexed_common(ALLEGRO_BITMAP* target, ALLEGRO_BITMAP* text
       glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, (GLuint)index_buffer->common.handle);
    }
 
-   setup_state(disp, vtx, decl, texture);
+   setup_state(disp, vtx, decl, texture, prim_addon);
 
    switch (type) {
       case ALLEGRO_PRIM_LINE_LIST: {
@@ -611,31 +637,29 @@ static int draw_prim_indexed_common(ALLEGRO_BITMAP* target, ALLEGRO_BITMAP* text
    return num_primitives;
 }
 
-static int ogl_draw_prim(ALLEGRO_BITMAP* target, ALLEGRO_BITMAP* texture, const void* vtxs, const ALLEGRO_VERTEX_DECL* decl, int start, int end, int type)
+static int ogl_draw_prim(ALLEGRO_BITMAP* target, ALLEGRO_BITMAP* texture, const void* vtxs, const ALLEGRO_VERTEX_DECL* decl, int start, int end, int type, bool prim_addon)
 {
-   return draw_prim_common(target, texture, 0, vtxs, decl, start, end, type);
+   return draw_prim_common(target, texture, 0, vtxs, decl, start, end, type, prim_addon);
 }
 
-static int ogl_draw_vertex_buffer(ALLEGRO_BITMAP* target, ALLEGRO_BITMAP* texture, ALLEGRO_VERTEX_BUFFER* vertex_buffer, int start, int end, int type)
+static int ogl_draw_vertex_buffer(ALLEGRO_BITMAP* target, ALLEGRO_BITMAP* texture, ALLEGRO_VERTEX_BUFFER* vertex_buffer, int start, int end, int type, bool prim_addon)
 {
-   return draw_prim_common(target, texture, vertex_buffer, 0, vertex_buffer->decl, start, end, type);
+   return draw_prim_common(target, texture, vertex_buffer, 0, vertex_buffer->decl, start, end, type, prim_addon);
 }
 
-static int ogl_draw_prim_indexed(ALLEGRO_BITMAP *target, ALLEGRO_BITMAP* texture, const void* vtxs, const ALLEGRO_VERTEX_DECL* decl, const int* indices, int num_vtx, int type)
+static int ogl_draw_prim_indexed(ALLEGRO_BITMAP *target, ALLEGRO_BITMAP* texture, const void* vtxs, const ALLEGRO_VERTEX_DECL* decl, const int* indices, int num_vtx, int type, bool prim_addon)
 {
-   return draw_prim_indexed_common(target, texture, NULL, vtxs, decl, NULL, indices, 0, num_vtx, type);
+   return draw_prim_indexed_common(target, texture, NULL, vtxs, decl, NULL, indices, 0, num_vtx, type, prim_addon);
 }
 
-static int ogl_draw_indexed_buffer(ALLEGRO_BITMAP* target, ALLEGRO_BITMAP* texture, ALLEGRO_VERTEX_BUFFER* vertex_buffer, ALLEGRO_INDEX_BUFFER* index_buffer, int start, int end, int type)
+static int ogl_draw_indexed_buffer(ALLEGRO_BITMAP* target, ALLEGRO_BITMAP* texture, ALLEGRO_VERTEX_BUFFER* vertex_buffer, ALLEGRO_INDEX_BUFFER* index_buffer, int start, int end, int type, bool prim_addon)
 {
-   return draw_prim_indexed_common(target, texture, vertex_buffer, NULL, vertex_buffer->decl, index_buffer, NULL, start, end, type);
+   return draw_prim_indexed_common(target, texture, vertex_buffer, NULL, vertex_buffer->decl, index_buffer, NULL, start, end, type, prim_addon);
 }
 
-static bool create_buffer_common(_AL_BUFFER_COMMON* common, GLenum type, const void* initial_data, GLsizeiptr size, int flags)
+static GLenum convert_buffer_flags(int flags)
 {
-   GLuint vbo;
    GLenum usage;
-
    switch (flags)
    {
 #if !defined ALLEGRO_CFG_OPENGLES
@@ -652,6 +676,13 @@ static bool create_buffer_common(_AL_BUFFER_COMMON* common, GLenum type, const v
       default:
          usage = GL_STATIC_DRAW;
    }
+   return usage;
+}
+
+static bool create_buffer_common(_AL_BUFFER_COMMON* common, GLenum type, const void* initial_data, GLsizeiptr size, int flags)
+{
+   GLuint vbo;
+   GLenum usage = convert_buffer_flags(flags);
 
    glGenBuffers(1, &vbo);
    glBindBuffer(type, vbo);
@@ -666,27 +697,48 @@ static bool create_buffer_common(_AL_BUFFER_COMMON* common, GLenum type, const v
    return true;
 }
 
-static bool ogl_create_vertex_buffer(ALLEGRO_VERTEX_BUFFER* buf, const void* initial_data, size_t num_vertices, int flags)
+static bool ogl_create_vertex_buffer(ALLEGRO_VERTEX_BUFFER* buf, const void* initial_data, size_t size, int flags)
 {
-   int stride = buf->decl ? buf->decl->stride : (int)sizeof(ALLEGRO_VERTEX);
-   return create_buffer_common(&buf->common, GL_ARRAY_BUFFER, initial_data, num_vertices * stride, flags);
+   return create_buffer_common(&buf->common, GL_ARRAY_BUFFER, initial_data, size, flags);
 }
 
-static bool ogl_create_index_buffer(ALLEGRO_INDEX_BUFFER* buf, const void* initial_data, size_t num_indices, int flags)
+static bool ogl_create_index_buffer(ALLEGRO_INDEX_BUFFER* buf, const void* initial_data, size_t size, int flags)
 {
-   return create_buffer_common(&buf->common, GL_ELEMENT_ARRAY_BUFFER, initial_data, num_indices * buf->index_size, flags);;
+   return create_buffer_common(&buf->common, GL_ELEMENT_ARRAY_BUFFER, initial_data, size, flags);
 }
 
 static void ogl_destroy_vertex_buffer(ALLEGRO_VERTEX_BUFFER* buf)
 {
+   ALLEGRO_DISPLAY *old_disp = NULL;
+   ALLEGRO_DISPLAY *disp = al_get_current_display();
+   if (buf->common.disp != disp) {
+      old_disp = disp;
+      _al_set_current_display_only(buf->common.disp);
+   }
+
    glDeleteBuffers(1, (GLuint*)&buf->common.handle);
    al_free(buf->common.locked_memory);
+
+   if (old_disp) {
+      _al_set_current_display_only(old_disp);
+   }
 }
 
 static void ogl_destroy_index_buffer(ALLEGRO_INDEX_BUFFER* buf)
 {
+   ALLEGRO_DISPLAY *old_disp = NULL;
+   ALLEGRO_DISPLAY *disp = al_get_current_display();
+   if (buf->common.disp != disp) {
+      old_disp = disp;
+      _al_set_current_display_only(buf->common.disp);
+   }
+
    glDeleteBuffers(1, (GLuint*)&buf->common.handle);
    al_free(buf->common.locked_memory);
+
+   if (old_disp) {
+      _al_set_current_display_only(old_disp);
+   }
 }
 
 static void* lock_buffer_common(_AL_BUFFER_COMMON* common, GLenum type)
@@ -738,6 +790,42 @@ static void ogl_unlock_vertex_buffer(ALLEGRO_VERTEX_BUFFER* buf)
 static void ogl_unlock_index_buffer(ALLEGRO_INDEX_BUFFER* buf)
 {
    unlock_buffer_common(&buf->common, GL_ELEMENT_ARRAY_BUFFER);
+}
+
+static bool update_buffer_common(_AL_BUFFER_COMMON* common, const void *data, size_t offt, size_t size, GLenum type)
+{
+   glBindBuffer(type, (GLuint)common->handle);
+   glBufferSubData(type, offt, size, data);
+   glBindBuffer(type, 0);
+   return glGetError() == GL_NO_ERROR;
+}
+
+static bool ogl_update_vertex_buffer(ALLEGRO_VERTEX_BUFFER *buf, const void *vertices, size_t offt, size_t length)
+{
+   return update_buffer_common(&buf->common, vertices, offt, length, GL_ARRAY_BUFFER);
+}
+
+static bool ogl_update_index_buffer(ALLEGRO_INDEX_BUFFER *buf, const void *indices, size_t offt, size_t length)
+{
+   return update_buffer_common(&buf->common, indices, offt, length, GL_ELEMENT_ARRAY_BUFFER);
+}
+
+static bool resize_buffer_common(_AL_BUFFER_COMMON* common, size_t new_size, GLenum type)
+{
+   glBindBuffer(type, (GLuint)common->handle);
+   glBufferData(type, new_size, NULL, convert_buffer_flags(common->flags));
+   glBindBuffer(type, 0); // TODO: Remove
+   return glGetError() == GL_NO_ERROR;
+}
+
+static bool ogl_resize_vertex_buffer(ALLEGRO_VERTEX_BUFFER *buf, size_t new_size)
+{
+   return resize_buffer_common(&buf->common, new_size, GL_ARRAY_BUFFER);
+}
+
+static bool ogl_resize_index_buffer(ALLEGRO_INDEX_BUFFER *buf, size_t new_size)
+{
+   return resize_buffer_common(&buf->common, new_size, GL_ELEMENT_ARRAY_BUFFER);
 }
 
 static void try_const_color(ALLEGRO_DISPLAY *ogl_disp, ALLEGRO_COLOR *c)
@@ -1167,6 +1255,34 @@ static void ogl_flush_vertex_cache(ALLEGRO_DISPLAY *disp)
    }
 }
 
+static int ogl_prepare_batch(ALLEGRO_DISPLAY *disp, ALLEGRO_BITMAP *bitmap, ALLEGRO_PRIM_TYPE type,
+      int num_new_vertices, int num_new_indices, void **vertices, void **indices)
+{
+   return _al_default_prepare_batch(disp, bitmap, type, num_new_vertices, num_new_indices, vertices, indices);
+}
+
+static void ogl_draw_batch(ALLEGRO_DISPLAY *disp)
+{
+   ALLEGRO_OGL_EXTRAS *o = disp->ogl_extras;
+
+#if !defined ALLEGRO_CFG_OPENGLES && !defined ALLEGRO_MACOSX
+   if (disp->flags & ALLEGRO_PROGRAMMABLE_PIPELINE) {
+     if (o->vao == 0) {
+        glGenVertexArrays(1, &o->vao);
+        ALLEGRO_DEBUG("new VAO: %u\n", o->vao);
+     }
+     glBindVertexArray(o->vao);
+   }
+#endif
+
+   _al_default_draw_batch(disp);
+#if !defined ALLEGRO_CFG_OPENGLES && !defined ALLEGRO_MACOSX
+   if (disp->flags & ALLEGRO_PROGRAMMABLE_PIPELINE) {
+     glBindVertexArray(0);
+   }
+#endif
+}
+
 static void ogl_update_transformation(ALLEGRO_DISPLAY* disp,
    ALLEGRO_BITMAP *target)
 {
@@ -1223,6 +1339,9 @@ void _al_ogl_add_drawing_functions(ALLEGRO_DISPLAY_INTERFACE *vt)
    vt->draw_pixel = ogl_draw_pixel;
    vt->clear_depth_buffer = ogl_clear_depth_buffer;
 
+   vt->prepare_batch = ogl_prepare_batch;
+   vt->draw_batch = ogl_draw_batch;
+
    vt->flush_vertex_cache = ogl_flush_vertex_cache;
    vt->prepare_vertex_cache = ogl_prepare_vertex_cache;
    vt->update_transformation = ogl_update_transformation;
@@ -1234,11 +1353,15 @@ void _al_ogl_add_drawing_functions(ALLEGRO_DISPLAY_INTERFACE *vt)
    vt->destroy_vertex_buffer = ogl_destroy_vertex_buffer;
    vt->lock_vertex_buffer = ogl_lock_vertex_buffer;
    vt->unlock_vertex_buffer = ogl_unlock_vertex_buffer;
+   vt->update_vertex_buffer = ogl_update_vertex_buffer;
+   vt->resize_vertex_buffer = ogl_resize_vertex_buffer;
 
    vt->create_index_buffer = ogl_create_index_buffer;
    vt->destroy_index_buffer = ogl_destroy_index_buffer;
    vt->lock_index_buffer = ogl_lock_index_buffer;
    vt->unlock_index_buffer = ogl_unlock_index_buffer;
+   vt->update_index_buffer = ogl_update_index_buffer;
+   vt->resize_index_buffer = ogl_resize_index_buffer;
 
    vt->draw_vertex_buffer = ogl_draw_vertex_buffer;
    vt->draw_indexed_buffer = ogl_draw_indexed_buffer;
