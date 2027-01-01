@@ -586,6 +586,8 @@ void al_hold_drawing(bool hold, int flags)
    (void)flags;
    ASSERT(flags == 0);
 
+   if (!current_display->vt->draw_batch)
+      return;
    if (current_display) {
       if (current_display->use_legacy_drawing_api) {
          ALLEGRO_INFO("al_hold_drawing has no effect when use_legacy_drawing_api is true.\n");

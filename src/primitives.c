@@ -157,11 +157,15 @@ void _al_destroy_vertex_decl(ALLEGRO_VERTEX_DECL* decl)
 ALLEGRO_VERTEX_BUFFER* _al_create_vertex_buffer(ALLEGRO_VERTEX_DECL* decl,
    const void* initial_data, int num_vertices, int flags)
 {
+   ALLEGRO_DISPLAY *disp = al_get_current_display();
    ALLEGRO_VERTEX_BUFFER* ret;
+   ASSERT(disp);
+   ASSERT(disp->vt);
    ret = al_calloc(1, sizeof(ALLEGRO_VERTEX_BUFFER));
    ret->common.size = num_vertices;
    ret->common.write_only = !(flags & ALLEGRO_PRIM_BUFFER_READWRITE);
    ret->common.flags = flags;
+   ret->common.disp = disp;
    ret->decl = decl;
    int stride = decl ? decl->stride : (int)sizeof(ALLEGRO_VERTEX);
 
@@ -170,9 +174,6 @@ ALLEGRO_VERTEX_BUFFER* _al_create_vertex_buffer(ALLEGRO_VERTEX_DECL* decl,
       goto fail;
 #endif
 
-   ALLEGRO_DISPLAY *disp = al_get_current_display();
-   ASSERT(disp);
-   ASSERT(disp->vt);
    if (disp->vt->create_vertex_buffer) {
       if (disp->vt->create_vertex_buffer(ret, initial_data, num_vertices * stride, flags))
          return ret;
@@ -189,12 +190,16 @@ fail:
 ALLEGRO_INDEX_BUFFER* _al_create_index_buffer(int index_size,
     const void* initial_data, int num_indices, int flags)
 {
+   ALLEGRO_DISPLAY *disp = al_get_current_display();
    ALLEGRO_INDEX_BUFFER* ret;
+   ASSERT(disp);
+   ASSERT(disp->vt);
    ASSERT(index_size == 2 || index_size == 4);
    ret = al_calloc(1, sizeof(ALLEGRO_INDEX_BUFFER));
    ret->common.size = num_indices;
    ret->common.write_only = !(flags & ALLEGRO_PRIM_BUFFER_READWRITE);
    ret->common.flags = flags;
+   ret->common.disp = disp;
    ret->index_size = index_size;
 
 #if defined ALLEGRO_IPHONE || defined ALLEGRO_ANDROID
@@ -207,9 +212,6 @@ ALLEGRO_INDEX_BUFFER* _al_create_index_buffer(int index_size,
       goto fail;
 #endif
 
-   ALLEGRO_DISPLAY *disp = al_get_current_display();
-   ASSERT(disp);
-   ASSERT(disp->vt);
    if (disp->vt->create_index_buffer) {
       if (disp->vt->create_index_buffer(ret, initial_data, num_indices * index_size, flags))
          return ret;

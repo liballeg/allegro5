@@ -97,7 +97,7 @@ static void get_fps(int *average, int *minmax, int *direct_average)
          max_direct_dt = direct_dt;
       direct_av += direct_dt;
    }
-   num_samples = example.num_samples > 0 ? example.num_samples - 1 : 1;
+   num_samples = example.num_samples > 1 ? example.num_samples - 1 : 1;
    av /= num_samples;
    direct_av /= num_samples;
    (void)direct_av;

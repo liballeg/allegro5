@@ -234,6 +234,8 @@ static bool glsl_use_shader(ALLEGRO_SHADER *shader, ALLEGRO_DISPLAY *display,
     * set the uniforms need to be synchronized.
     */
    _al_ogl_update_render_state(display);
+   /* We need to look up uniform etc locations for the new shader. */
+   display->ogl_extras->force_prim_setup = true;
 
    return true;
 }

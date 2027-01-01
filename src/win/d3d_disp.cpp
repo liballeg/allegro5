@@ -2917,9 +2917,16 @@ static void d3d_draw_batch(ALLEGRO_DISPLAY *disp)
          };
          disp->batch_vertex_decl = _al_create_vertex_decl(elems, sizeof(ALLEGRO_VERTEX));
       }
-      if (disp->batch_vertices_length > 0)
-         _al_draw_indexed_prim(disp->batch_vertices, disp->batch_vertex_decl, disp->batch_bitmap,
-            (const int*)disp->batch_indices, disp->batch_indices_length, disp->batch_type, false);
+      if (disp->batch_vertices_length > 0) {
+         if (disp->batch_indices_length > 0) {
+            _al_draw_indexed_prim(disp->batch_vertices, disp->batch_vertex_decl, disp->batch_bitmap,
+               (const int*)disp->batch_indices, disp->batch_indices_length, disp->batch_type, false);
+         }
+         else {
+            _al_draw_prim(disp->batch_vertices, disp->batch_vertex_decl, disp->batch_bitmap,
+               0, disp->batch_vertices_length, disp->batch_type, false);
+         }
+      }
    }
    else {
       /* D3D buffers don't have a sufficiently efficient update API for us to use. */

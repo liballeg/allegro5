@@ -274,7 +274,7 @@ void _al_prim_cache_push_triangle(ALLEGRO_PRIM_VERTEX_CACHE* cache, const float*
    //al_draw_triangle(v0[0], v0[1], v1[0], v1[1], v2[0], v2[1], cache->color, 1.0f);
 }
 
-void _al_prim_cache_push_segment(ALLEGRO_PRIM_VERTEX_CACHE* cache, const float* v0, const float* v1)
+void _al_prim_cache_push_segment(ALLEGRO_PRIM_VERTEX_CACHE* cache, const float* v0, const float* v1, bool first)
 {
    ALLEGRO_VERTEX* current;
    _AL_BATCH_INDEX_TYPE* idx = NULL;
@@ -301,12 +301,15 @@ void _al_prim_cache_push_segment(ALLEGRO_PRIM_VERTEX_CACHE* cache, const float* 
       use_batching = false;
    }
 
-   current->x     = v0[0];
-   current->y     = v0[1];
-   current->z     = 0.0f;
-   current->color = cache->color;
+   if (use_batching || first)
+   {
+      current->x     = v0[0];
+      current->y     = v0[1];
+      current->z     = 0.0f;
+      current->color = cache->color;
 
-   ++current;
+      ++current;
+   }
 
    current->x     = v1[0];
    current->y     = v1[1];
@@ -317,7 +320,7 @@ void _al_prim_cache_push_segment(ALLEGRO_PRIM_VERTEX_CACHE* cache, const float* 
 
    if (!use_batching) {
       cache->current = current;
-      cache->size += 2;
+      cache->size += first ? 2 : 1;
    }
    else if (use_batching && disp->batch_enabled) {
       idx[0] = first_idx + 0;

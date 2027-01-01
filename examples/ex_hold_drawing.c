@@ -15,7 +15,7 @@ ALLEGRO_DEBUG_CHANNEL("main")
 #define NUM_SAMPLES 300
 #define MAX_SPRITES 1024
 #define SIZE 128
-#define NUM_OBJECTS (27 + 1)
+#define NUM_OBJECTS (28 + 1)
 
 typedef struct Sprite {
    float x, y, dx, dy;
@@ -102,7 +102,7 @@ static void get_fps(int *average, int *minmax, int *direct_average)
          max_direct_dt = direct_dt;
       direct_av += direct_dt;
    }
-   num_samples = example.num_samples > 0 ? example.num_samples - 1 : 1;
+   num_samples = example.num_samples > 1 ? example.num_samples - 1 : 1;
    av /= num_samples;
    direct_av /= num_samples;
    (void)direct_av;
@@ -328,9 +328,12 @@ static void redraw(void)
             al_draw_polyline(poly_points, 2 * sizeof(float), 4, ALLEGRO_LINE_JOIN_ROUND, ALLEGRO_LINE_CAP_ROUND, prim_tint, 16., 1.);
          break;
          case 25:
-            al_draw_polygon(poly_points, 4, ALLEGRO_LINE_JOIN_ROUND, prim_tint, 16., 1.);
+            al_draw_polygon(poly_points, 4, ALLEGRO_LINE_JOIN_ROUND, prim_tint, 0., 1.);
          break;
          case 26:
+            al_draw_polygon(poly_points, 4, ALLEGRO_LINE_JOIN_ROUND, prim_tint, 16., 1.);
+         break;
+         case 27:
             al_draw_filled_polygon(poly_points, 4, prim_tint);
          break;
       }

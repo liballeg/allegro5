@@ -515,13 +515,13 @@ static void do_draw_polyline(ALLEGRO_PRIM_VERTEX_CACHE* cache, const float* vert
       prev_vertex = VERTEX(0);
       for (i = 1; i < vertex_count; ++i) {
          cur_vertex = VERTEX(i);
-         _al_prim_cache_push_segment(cache, prev_vertex, VERTEX(i));
+         _al_prim_cache_push_segment(cache, prev_vertex, VERTEX(i), i == 1);
          prev_vertex = cur_vertex;
       }
 
       if (cap_style == ALLEGRO_LINE_CAP_CLOSED && vertex_count > 2) {
          cur_vertex = VERTEX(0);
-         _al_prim_cache_push_segment(cache, prev_vertex, VERTEX(0));
+         _al_prim_cache_push_segment(cache, prev_vertex, VERTEX(0), false);
       }
 
       _al_prim_cache_term(cache);

@@ -19,6 +19,7 @@ typedef struct ALLEGRO_PRIM_VERTEX_CACHE {
    ALLEGRO_VERTEX*  current;
    size_t           size;
    ALLEGRO_COLOR    color;
+   /* Only used in the legacy path. */
    int              prim_type;
    void*            user_data;
 } ALLEGRO_PRIM_VERTEX_CACHE;
@@ -28,7 +29,7 @@ void _al_prim_cache_init(ALLEGRO_PRIM_VERTEX_CACHE* cache, int prim_type, ALLEGR
 void _al_prim_cache_init_ex(ALLEGRO_PRIM_VERTEX_CACHE* cache, int prim_type, ALLEGRO_COLOR color, void* user_data);
 void _al_prim_cache_term(ALLEGRO_PRIM_VERTEX_CACHE* cache);
 void _al_prim_cache_flush(ALLEGRO_PRIM_VERTEX_CACHE* cache);
-void _al_prim_cache_push_segment(ALLEGRO_PRIM_VERTEX_CACHE* cache, const float* v0, const float* v1);
+void _al_prim_cache_push_segment(ALLEGRO_PRIM_VERTEX_CACHE* cache, const float* v0, const float* v1, bool first);
 void _al_prim_cache_push_triangle(ALLEGRO_PRIM_VERTEX_CACHE* cache, const float* v0, const float* v1, const float* v2);
 
 

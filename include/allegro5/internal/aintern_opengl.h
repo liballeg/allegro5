@@ -164,6 +164,9 @@ typedef struct ALLEGRO_OGL_EXTRAS
    /* Whether to bind 0 to the 0th texture unit if NULL is passed to primitive
     * drawing functions. */
    bool clear_texture_unit_0;
+
+   /* Used to force primitives code to re-setup the GL state. */
+   bool force_prim_setup;
 } ALLEGRO_OGL_EXTRAS;
 
 /* Only used for the old drawing API. */

@@ -281,7 +281,8 @@ static void setup_state(ALLEGRO_DISPLAY *display, const char* vtxs, const ALLEGR
 #endif
    }
 
-   if (texture != o->opengl_source || decl != o->opengl_decl || display->use_legacy_drawing_api) {
+   if (texture != o->opengl_source || decl != o->opengl_decl || display->use_legacy_drawing_api || o->force_prim_setup) {
+      o->force_prim_setup = false;
       o->opengl_source = texture;
       o->opengl_decl = decl;
       if (texture) {
@@ -708,14 +709,36 @@ static bool ogl_create_index_buffer(ALLEGRO_INDEX_BUFFER* buf, const void* initi
 
 static void ogl_destroy_vertex_buffer(ALLEGRO_VERTEX_BUFFER* buf)
 {
+   ALLEGRO_DISPLAY *old_disp = NULL;
+   ALLEGRO_DISPLAY *disp = al_get_current_display();
+   if (buf->common.disp != disp) {
+      old_disp = disp;
+      _al_set_current_display_only(buf->common.disp);
+   }
+
    glDeleteBuffers(1, (GLuint*)&buf->common.handle);
    al_free(buf->common.locked_memory);
+
+   if (old_disp) {
+      _al_set_current_display_only(old_disp);
+   }
 }
 
 static void ogl_destroy_index_buffer(ALLEGRO_INDEX_BUFFER* buf)
 {
+   ALLEGRO_DISPLAY *old_disp = NULL;
+   ALLEGRO_DISPLAY *disp = al_get_current_display();
+   if (buf->common.disp != disp) {
+      old_disp = disp;
+      _al_set_current_display_only(buf->common.disp);
+   }
+
    glDeleteBuffers(1, (GLuint*)&buf->common.handle);
    al_free(buf->common.locked_memory);
+
+   if (old_disp) {
+      _al_set_current_display_only(old_disp);
+   }
 }
 
 static void* lock_buffer_common(_AL_BUFFER_COMMON* common, GLenum type)
@@ -1242,6 +1265,7 @@ static void ogl_draw_batch(ALLEGRO_DISPLAY *disp)
 {
    ALLEGRO_OGL_EXTRAS *o = disp->ogl_extras;
 
+#if !defined ALLEGRO_CFG_OPENGLES && !defined ALLEGRO_MACOSX
    if (disp->flags & ALLEGRO_PROGRAMMABLE_PIPELINE) {
      if (o->vao == 0) {
         glGenVertexArrays(1, &o->vao);
@@ -1249,8 +1273,14 @@ static void ogl_draw_batch(ALLEGRO_DISPLAY *disp)
      }
      glBindVertexArray(o->vao);
    }
+#endif
 
    _al_default_draw_batch(disp);
+#if !defined ALLEGRO_CFG_OPENGLES && !defined ALLEGRO_MACOSX
+   if (disp->flags & ALLEGRO_PROGRAMMABLE_PIPELINE) {
+     glBindVertexArray(0);
+   }
+#endif
 }
 
 static void ogl_update_transformation(ALLEGRO_DISPLAY* disp,

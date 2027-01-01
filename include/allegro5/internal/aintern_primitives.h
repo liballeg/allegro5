@@ -31,6 +31,7 @@ typedef struct _AL_BUFFER_COMMON {
    int lock_offset;
    int lock_length;
    int flags;
+   ALLEGRO_DISPLAY *disp;
 } _AL_BUFFER_COMMON;
 
 struct ALLEGRO_VERTEX_BUFFER {
